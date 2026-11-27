@@ -1,9 +1,12 @@
 import logging
 from typing import List, Optional
+from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from backend.app.config import settings
 from backend.app.database import get_db
 from backend.app.services.weather_service import fetch_meteorological_intelligence
 from backend.app.services.aoi_service import (
@@ -26,6 +29,10 @@ class AOITrackRequest(BaseModel):
     model_id: Optional[str] = Field(None, description="AI Model ID for change inference")
     threshold: float = Field(default=0.45, ge=0.05, le=0.95, description="Probability threshold")
     min_area_m2: float = Field(default=100.0, ge=10.0, le=5000.0, description="Minimum polygon area in square meters")
+    baseline_mode: Optional[str] = Field(default="1_year", description="Temporal baseline: 1_month, 6_months, 1_year, 3_years, 5_years, custom")
+    t1_date: Optional[str] = Field(None, description="Historical baseline date")
+    t2_date: Optional[str] = Field(None, description="Current observation date")
+    cloud_threshold: float = Field(default=15.0, description="Maximum cloud cover percentage allowed")
 
 class SARFloodRequest(BaseModel):
     bbox: Optional[List[float]] = Field(None, description="[min_lon, min_lat, max_lon, max_lat]")
@@ -73,12 +80,27 @@ def track_aoi_changes(req: AOITrackRequest, db: Session = Depends(get_db)):
             db=db,
             model_id=req.model_id,
             threshold=req.threshold,
-            min_area_m2=req.min_area_m2
+            min_area_m2=req.min_area_m2,
+            baseline_mode=req.baseline_mode or "1_year",
+            t1_date=req.t1_date,
+            t2_date=req.t2_date,
+            cloud_threshold=req.cloud_threshold
         )
         return result
     except Exception as e:
         logger.error(f"Error analyzing AOI: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=f"AOI tracking failed: {str(e)}")
+
+@router.get("/assets/{filename}")
+def get_environmental_asset(filename: str):
+    """
+    Serves generated AOI heatmaps, overlays, and raster crops directly to the web client.
+    """
+    file_path = settings.PROCESSED_DIR / filename
+    if not file_path.exists():
+        raise HTTPException(status_code=404, detail="Requested asset not found")
+    return FileResponse(str(file_path), media_type="image/png")
+
 
 @router.post("/sar-flood-detect")
 def detect_sar_flood_inundation(req: SARFloodRequest):

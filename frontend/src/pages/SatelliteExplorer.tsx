@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Rectangle, Tooltip, useMap, useMapEvents } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, Rectangle, Tooltip, GeoJSON, useMap, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
 import {
   Layers,
@@ -30,7 +30,18 @@ import {
   Radio,
   SlidersHorizontal,
   Flame,
-  Droplets
+  Droplets,
+  Terminal,
+  Download,
+  FileText,
+  Check,
+  Lock,
+  Unlock,
+  Play,
+  Waves,
+  Sliders,
+  Maximize2,
+  SplitSquareVertical
 } from 'lucide-react';
 import { api } from '../services/api';
 import { SatelliteImage, Dataset, STACHotspot, STACGranule, MeteorologicalIntelligence, AOITrackResult } from '../types';
@@ -46,7 +57,7 @@ L.Icon.Default.mergeOptions({
 function MapController({ center, zoom }: { center: [number, number]; zoom: number }) {
   const map = useMap();
   useEffect(() => {
-    map.flyTo(center, zoom, { duration: 1.5 });
+    map.flyTo(center, zoom, { duration: 1.2 });
   }, [center, zoom, map]);
   return null;
 }
@@ -75,19 +86,19 @@ function CoordinateTracker({
 const PRESET_AOIS = [
   {
     name: 'Montpellier Urban Center',
-    category: 'Urban Expansion',
+    category: 'Urban Growth & Soil Sealing',
     bbox: [3.84, 43.58, 3.92, 43.64] as [number, number, number, number],
     center: [43.61, 3.88] as [number, number],
   },
   {
     name: 'Valencia Riverbed Zone',
-    category: 'Hydrology & Flooding',
+    category: 'Hydrology & Flooding Risk',
     bbox: [-0.42, 39.43, -0.32, 39.50] as [number, number, number, number],
     center: [39.465, -0.37] as [number, number],
   },
   {
     name: 'Las Vegas Desert Basin',
-    category: 'Suburban Soil Sealing',
+    category: 'Suburban Expansion & Water Stress',
     bbox: [-115.22, 36.12, -115.10, 36.20] as [number, number, number, number],
     center: [36.16, -115.16] as [number, number],
   },
@@ -99,19 +110,19 @@ const PRESET_AOIS = [
   },
   {
     name: 'Rio Coastal Forest',
-    category: 'Deforestation & Vegetation',
+    category: 'Deforestation & Microclimate',
     bbox: [-43.25, -22.95, -43.15, -22.88] as [number, number, number, number],
     center: [-22.915, -43.20] as [number, number],
   },
   {
     name: 'ISRO Bangalore Space City',
-    category: 'Tech Corridor Growth',
+    category: 'Tech Infrastructure Growth',
     bbox: [77.54, 12.92, 77.66, 13.04] as [number, number, number, number],
     center: [12.98, 77.60] as [number, number],
   },
   {
     name: 'Sriharikota SHAR Range',
-    category: 'Coastal Barrier Island',
+    category: 'Coastal Barrier Island Dynamics',
     bbox: [80.18, 13.68, 80.28, 13.78] as [number, number, number, number],
     center: [13.73, 80.23] as [number, number],
   },
@@ -119,56 +130,43 @@ const PRESET_AOIS = [
 
 export const SatelliteExplorer: React.FC = () => {
   const [images, setImages] = useState<SatelliteImage[]>([]);
-  const [datasets, setDatasets] = useState<Dataset[]>([]);
-  const [selectedDataset, setSelectedDataset] = useState<string>('');
-  const [selectedImage, setSelectedImage] = useState<SatelliteImage | null>(null);
   const [cursorCoords, setCursorCoords] = useState<{ lat: number; lon: number }>({ lat: 43.6045, lon: 3.8767 });
   const [mapCenter, setMapCenter] = useState<[number, number]>([43.6045, 3.8767]);
   const [mapZoom, setMapZoom] = useState<number>(12);
   const [basemap, setBasemap] = useState<'esri' | 'dark' | 'osm'>('esri');
   const [loading, setLoading] = useState(true);
 
-  // Live STAC Catalog State
-  const [hotspots, setHotspots] = useState<STACHotspot[]>([]);
-  const [activeHotspot, setActiveHotspot] = useState<string>('montpellier');
-  const [stacGranules, setStacGranules] = useState<STACGranule[]>([]);
-  const [searchingStac, setSearchingStac] = useState<boolean>(false);
-  const [stacDrawerOpen, setStacDrawerOpen] = useState<boolean>(false);
-
-  // AOI (Area of Interest) Selection State
+  // Map AOI Selection & Acceptance State (The Core Autonomous Workflow)
   const [isSelectingAoi, setIsSelectingAoi] = useState<boolean>(false);
   const [aoiStartPoint, setAoiStartPoint] = useState<[number, number] | null>(null);
-  const [selectedAoi, setSelectedAoi] = useState<[number, number, number, number] | null>([3.84, 43.58, 3.92, 43.64]);
+  const [selectedAoi, setSelectedAoi] = useState<[number, number, number, number]>([3.84, 43.58, 3.92, 43.64]);
+  const [isAoiAccepted, setIsAoiAccepted] = useState<boolean>(true);
   const [activePresetName, setActivePresetName] = useState<string>('Montpellier Urban Center');
 
-  // Real-time Environmental & Atmospheric Telemetry State
+  // Temporal Epoch Sourcing State
+  const [baselineMode, setBaselineMode] = useState<'1_month' | '6_months' | '1_year' | '3_years' | '5_years' | 'custom'>('1_year');
+  const [cloudThreshold, setCloudThreshold] = useState<number>(15.0);
+
+  // Autonomous Ingestion & Inference State
+  const [processingInference, setProcessingInference] = useState<boolean>(false);
+  const [terminalLogs, setTerminalLogs] = useState<string[]>([]);
+  const [aoiResult, setAoiResult] = useState<AOITrackResult | null>(null);
+
+  // Overlay Visualization Controls
+  const [showCurtainSwipe, setShowCurtainSwipe] = useState<boolean>(false);
+  const [swipeDividerPos, setSwipeDividerPos] = useState<number>(50);
+  const [showHeatmap, setShowHeatmap] = useState<boolean>(true);
+  const [showVectorPolygons, setShowVectorPolygons] = useState<boolean>(true);
+  const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+
+  // Real-time Environmental Telemetry State
   const [weather, setWeather] = useState<MeteorologicalIntelligence | null>(null);
   const [loadingWeather, setLoadingWeather] = useState<boolean>(false);
-  const [weatherError, setWeatherError] = useState<string | null>(null);
-
-  // AOI Change Tracking State
-  const [trackingChanges, setTrackingChanges] = useState<boolean>(false);
-  const [aoiResult, setAoiResult] = useState<AOITrackResult | null>(null);
-  const [activeRightTab, setActiveRightTab] = useState<'aoi' | 'scene'>('aoi');
 
   useEffect(() => {
-    Promise.all([
-      api.getImages(),
-      api.getDatasets(),
-      api.getStacHotspots()
-    ])
-      .then(([imgs, dsets, spots]) => {
+    api.getImages()
+      .then((imgs) => {
         setImages(imgs);
-        setDatasets(dsets);
-        setHotspots(spots);
-        if (imgs.length > 0) {
-          setSelectedImage(imgs[0]);
-          if (imgs[0].bounds) {
-            const lat = (imgs[0].bounds.min_lat + imgs[0].bounds.max_lat) / 2;
-            const lon = (imgs[0].bounds.min_lon + imgs[0].bounds.max_lon) / 2;
-            setMapCenter([lat, lon]);
-          }
-        }
         setLoading(false);
       })
       .catch((err) => {
@@ -176,21 +174,17 @@ export const SatelliteExplorer: React.FC = () => {
         setLoading(false);
       });
 
-    // Initial weather fetch for default AOI
-    if (selectedAoi) {
-      fetchWeather(selectedAoi);
-    }
+    // Auto-fetch atmospheric telemetry for default target
+    fetchWeather(selectedAoi);
   }, []);
 
   const fetchWeather = async (bbox: [number, number, number, number]) => {
     setLoadingWeather(true);
-    setWeatherError(null);
     try {
       const data = await api.getEnvironmentalConditions({ bbox });
       setWeather(data);
     } catch (err: any) {
       console.error('Weather fetch error:', err);
-      setWeatherError('Failed to retrieve atmospheric telemetry');
     } finally {
       setLoadingWeather(false);
     }
@@ -198,8 +192,6 @@ export const SatelliteExplorer: React.FC = () => {
 
   const handleMapClick = (lat: number, lon: number) => {
     if (!isSelectingAoi) {
-      // If not in AOI selection mode, fetch weather for this clicked coordinate
-      fetchWeatherForPoint(lat, lon);
       return;
     }
 
@@ -217,25 +209,12 @@ export const SatelliteExplorer: React.FC = () => {
       setSelectedAoi(newBbox);
       setAoiStartPoint(null);
       setIsSelectingAoi(false);
-      setActivePresetName('Custom Map Selection');
-      setActiveRightTab('aoi');
+      setIsAoiAccepted(false); // User must accept the new AOI
+      setActivePresetName('Custom Map Coordinate Selection');
       setAoiResult(null);
+      setShowCurtainSwipe(false);
 
-      // Fetch environmental telemetry for new AOI
       fetchWeather(newBbox);
-    }
-  };
-
-  const fetchWeatherForPoint = async (lat: number, lon: number) => {
-    setLoadingWeather(true);
-    try {
-      const data = await api.getEnvironmentalConditions({ lat, lon });
-      setWeather(data);
-      setActiveRightTab('aoi');
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setLoadingWeather(false);
     }
   };
 
@@ -244,280 +223,365 @@ export const SatelliteExplorer: React.FC = () => {
     setActivePresetName(preset.name);
     setMapCenter(preset.center);
     setMapZoom(13);
+    setIsAoiAccepted(true);
     setAoiResult(null);
-    setActiveRightTab('aoi');
+    setShowCurtainSwipe(false);
     fetchWeather(preset.bbox);
   };
 
-  const handleTrackAoiChanges = async () => {
+  const handleAcceptAoi = () => {
+    setIsAoiAccepted(true);
+    setTerminalLogs((prev) => [
+      ...prev.slice(-4),
+      `[SYS_LOCK] Target AOI locked: [${selectedAoi.map(v => v.toFixed(3)).join(', ')}]`,
+      `[GEO_METRIC] Metric projection established: EPSG:6933`,
+      `[TEMPORAL] Awaiting baseline epoch execution...`
+    ]);
+  };
+
+  const handleExecuteAutonomousComparison = async () => {
     if (!selectedAoi) return;
-    setTrackingChanges(true);
+    setProcessingInference(true);
+    setAoiResult(null);
+    setShowCurtainSwipe(false);
+
+    setTerminalLogs([
+      `[01/05] Slicing geographic bounds: [${selectedAoi.map(v => v.toFixed(3)).join(', ')}]`,
+      `[02/05] Interrogating AWS STAC & Sentinel-2 L2A catalog (Max Cloud < ${cloudThreshold}%)...`,
+      `[03/05] Slicing sub-pixel raster patches in EPSG:6933 Equal-Area projection...`,
+      `[04/05] Executing PyTorch Siamese U-Net neural change inference...`,
+      `[05/05] Delineating vector contours and computing metric surface area...`
+    ]);
+
     try {
       const result = await api.trackAoiChanges({
         bbox: selectedAoi,
-        threshold: 0.5,
+        baseline_mode: baselineMode,
+        cloud_threshold: cloudThreshold,
+        threshold: 0.45,
+        min_area_m2: 100.0,
       });
+
       setAoiResult(result);
       if (result.meteorological_intelligence) {
         setWeather(result.meteorological_intelligence);
       }
+      setShowCurtainSwipe(true);
+      setTerminalLogs((prev) => [
+        ...prev,
+        `[INFERENCE_COMPLETE] Alteration detected: ${result.change_quantification.total_changed_ha.toFixed(1)} Ha (${result.change_quantification.change_percentage_of_scene}%)`,
+        `[DOMINANT_CLASS] Primary transition: ${result.change_quantification.dominant_transition}`,
+        `[DISPLAY] Interactive Dual-Epoch Curtain Swipe activated.`
+      ]);
     } catch (err: any) {
       console.error('AOI tracking error:', err);
-      alert('Error tracking AOI changes: ' + (err.message || 'Server timeout or invalid bounding box'));
+      alert('Error during autonomous comparison: ' + (err.message || 'Server timeout or invalid bounding box'));
     } finally {
-      setTrackingChanges(false);
+      setProcessingInference(false);
     }
   };
 
-  const handleSelectHotspot = async (spot: STACHotspot) => {
-    setActiveHotspot(spot.id);
-    setStacDrawerOpen(true);
-    const centerLat = (spot.bbox[1] + spot.bbox[3]) / 2;
-    const centerLon = (spot.bbox[0] + spot.bbox[2]) / 2;
-    setMapCenter([centerLat, centerLon]);
-    setMapZoom(12);
-
-    // Also update AOI
-    setSelectedAoi(spot.bbox);
-    setActivePresetName(spot.name);
-    fetchWeather(spot.bbox);
-
-    setSearchingStac(true);
+  const handleExportPdfReport = async () => {
+    setDownloadingPdf(true);
     try {
-      const res = await api.searchStacGranules({
-        bbox: spot.bbox,
-        datetime_range: spot.default_date_range,
-        max_cloud_cover: 20.0,
-        limit: 4,
-      });
-      setStacGranules(res.granules || []);
-    } catch (e) {
-      console.error('STAC search error:', e);
+      // Find or trigger report generation
+      const analyses = await api.getAnalyses();
+      if (analyses.length > 0) {
+        const rep = await api.generateReport(analyses[0].id, `Mission Dossier - ${activePresetName}`);
+        const downloadUrl = api.getReportDownloadUrl(rep.id);
+        const link = document.createElement('a');
+        link.href = downloadUrl;
+        link.setAttribute('download', `GeoIntelligence_Report_${analyses[0].id.slice(0, 8)}.pdf`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } else {
+        alert('Please run a full change analysis first to compile the report.');
+      }
+    } catch (err: any) {
+      alert('Failed to compile PDF dossier: ' + (err.message || 'Server error'));
     } finally {
-      setSearchingStac(false);
+      setDownloadingPdf(false);
     }
   };
 
-  const handleSelectImage = (img: SatelliteImage) => {
-    setSelectedImage(img);
-    setActiveRightTab('scene');
-    if (img.bounds) {
-      const lat = (img.bounds.min_lat + img.bounds.max_lat) / 2;
-      const lon = (img.bounds.min_lon + img.bounds.max_lon) / 2;
-      setMapCenter([lat, lon]);
-      setMapZoom(13);
-    }
-  };
-
-  const filteredImages = selectedDataset
-    ? images.filter((img) => img.dataset_id === selectedDataset)
-    : images;
-
-  // Selected AOI Leaflet Bounds [[min_lat, min_lon], [max_lat, max_lon]]
-  const aoiBounds: [[number, number], [number, number]] | null = selectedAoi
-    ? [
-        [selectedAoi[1], selectedAoi[0]],
-        [selectedAoi[3], selectedAoi[2]],
-      ]
-    : null;
+  // Compute metric area of current selection
+  const aoiBounds: [[number, number], [number, number]] = [
+    [selectedAoi[1], selectedAoi[0]],
+    [selectedAoi[3], selectedAoi[2]],
+  ];
+  const deltaLon = Math.abs(selectedAoi[2] - selectedAoi[0]);
+  const deltaLat = Math.abs(selectedAoi[3] - selectedAoi[1]);
+  // Metric approximation for HUD display
+  const approxHa = Math.round(deltaLon * 111.32 * deltaLat * 110.57 * 100 * 10) / 10;
+  const approxSqKm = Math.round((approxHa / 100) * 100) / 100;
 
   return (
-    <div className="flex h-[calc(100vh-4rem)] w-full overflow-hidden bg-background">
-      {/* Left Sidebar: Catalog, Sensors & AOI Presets */}
-      <div className="w-80 border-r border-surface-border bg-surface flex flex-col shrink-0 z-10">
-        <div className="p-3.5 border-b border-surface-border space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-bold text-text-primary uppercase tracking-wider flex items-center gap-2">
-              <Layers className="w-4 h-4 text-primary-light" />
-              <span>Catalog & Sensors</span>
-            </h2>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-light border border-surface-border text-text-muted">
-              {filteredImages.length} Scenes
+    <div className="flex h-[calc(100vh-3rem)] w-full overflow-hidden bg-[#070A11] text-slate-200 font-mono text-xs">
+      {/* =========================================================================
+          LEFT DOCK: AOI TARGET WORKBENCH & TEMPORAL BASELINE CONTROLLER
+          ========================================================================= */}
+      <div className="w-80 border-r border-[#1E293B] bg-[#090D16] flex flex-col shrink-0 z-20 select-none">
+        {/* Module Header */}
+        <div className="p-3 border-b border-[#1E293B] bg-[#0E131F] flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <Crosshair className="w-4 h-4 text-cyan-400" />
+            <span className="font-bold tracking-wider text-slate-100 uppercase text-[11px]">
+              AOI TARGET WORKBENCH
             </span>
           </div>
+          <span className="text-[9px] px-1.5 py-0.5 rounded bg-cyan-950 text-cyan-400 border border-cyan-800">
+            AUTO-SOURCE
+          </span>
+        </div>
 
-          {/* Quick AOI Draw Action */}
-          <div className="pt-1">
-            <button
-              onClick={() => {
-                setIsSelectingAoi(!isSelectingAoi);
-                setAoiStartPoint(null);
-              }}
-              className={`w-full py-2 px-3 rounded-lg text-xs font-mono font-semibold flex items-center justify-center gap-2 transition-all border ${
-                isSelectingAoi
-                  ? 'bg-accent-amber/20 text-accent-amber border-accent-amber animate-pulse'
-                  : 'bg-primary/10 text-primary-light border-primary/30 hover:bg-primary/20'
-              }`}
-            >
-              <Crosshair className="w-4 h-4" />
-              <span>{isSelectingAoi ? 'Click 2 Corners on Map...' : '📐 Select Area of Interest (AOI)'}</span>
-            </button>
-            {isSelectingAoi && (
-              <p className="text-[10px] font-mono text-accent-amber text-center mt-1">
-                {aoiStartPoint ? '📍 Corner 1 set! Click opposite corner.' : '📍 Click on map to place 1st corner'}
-              </p>
-            )}
-          </div>
+        {/* Scrollable Workbench Body */}
+        <div className="flex-1 overflow-y-auto p-3 space-y-3.5">
+          {/* STEP 1: SPATIAL AOI SPECIFICATION */}
+          <div className="p-2.5 rounded bg-[#0E131F] border border-[#1E293B] space-y-2.5">
+            <div className="flex items-center justify-between border-b border-[#1E293B] pb-1.5">
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+                <span>01 // TARGET BOUNDARY</span>
+              </span>
+              <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${
+                isAoiAccepted
+                  ? 'bg-emerald-950/60 text-emerald-400 border-emerald-800/80'
+                  : 'bg-amber-950/60 text-amber-400 border-amber-800/80'
+              }`}>
+                {isAoiAccepted ? 'LOCKED & ACCEPTED' : 'AWAITING ACCEPTANCE'}
+              </span>
+            </div>
 
-          {/* Preset AOIs Dropdown */}
-          <div>
-            <label className="text-[11px] font-mono text-text-secondary block mb-1">Preset AOI Targets</label>
-            <select
-              value={activePresetName}
-              onChange={(e) => {
-                const found = PRESET_AOIS.find((p) => p.name === e.target.value);
-                if (found) handleSelectPresetAoi(found);
-              }}
-              className="w-full text-xs bg-surface-light border border-surface-border rounded-lg px-2.5 py-1.5 text-text-primary focus:outline-none focus:border-primary font-mono"
-            >
-              <option value="Custom Map Selection" disabled>Select Preset Target...</option>
-              {PRESET_AOIS.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {p.name} ({p.category})
-                </option>
-              ))}
-            </select>
-          </div>
+            {/* Area & Coordinate Readout */}
+            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+              <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B]">
+                <div className="text-slate-500">SURFACE EXTENT:</div>
+                <div className="text-cyan-400 font-bold text-xs mt-0.5">{approxHa.toLocaleString()} Ha</div>
+                <div className="text-slate-500 text-[9px]">({approxSqKm} km²)</div>
+              </div>
+              <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B]">
+                <div className="text-slate-500">GROUND GRID:</div>
+                <div className="text-slate-200 font-bold text-xs mt-0.5">512 x 512 px</div>
+                <div className="text-slate-500 text-[9px]">10.0m / Pixel</div>
+              </div>
+            </div>
 
-          {/* Dataset Filter */}
-          <div>
-            <label className="text-[11px] font-mono text-text-secondary block mb-1">Filter Collection</label>
-            <select
-              value={selectedDataset}
-              onChange={(e) => setSelectedDataset(e.target.value)}
-              className="w-full text-xs bg-surface-light border border-surface-border rounded-lg px-2.5 py-1.5 text-text-primary focus:outline-none focus:border-primary font-mono"
-            >
-              <option value="">All Collections ({images.length} Scenes)</option>
-              {datasets.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.name}
-                </option>
-              ))}
-            </select>
-          </div>
+            <div className="text-[10px] text-slate-400 space-y-0.5 bg-[#070A11] p-1.5 rounded border border-[#1E293B]">
+              <div className="text-slate-500">BOUNDING COORDINATES (WGS-84):</div>
+              <div className="text-slate-300 truncate">
+                [{selectedAoi.map(v => v.toFixed(3)).join(', ')}]
+              </div>
+            </div>
 
-          {/* Basemap Switcher */}
-          <div>
-            <label className="text-[11px] font-mono text-text-secondary block mb-1">Basemap Style</label>
-            <div className="grid grid-cols-3 gap-1 bg-surface-light p-1 rounded-lg border border-surface-border text-[10px] font-mono">
+            {/* Drawing Tools */}
+            <div className="space-y-1.5 pt-1">
               <button
-                onClick={() => setBasemap('esri')}
-                className={`py-1 rounded text-center transition-all ${
-                  basemap === 'esri' ? 'bg-primary text-white font-semibold' : 'text-text-secondary hover:text-text-primary'
+                onClick={() => {
+                  setIsSelectingAoi(!isSelectingAoi);
+                  setAoiStartPoint(null);
+                }}
+                className={`w-full py-1.5 px-2.5 rounded text-[11px] font-semibold flex items-center justify-center gap-1.5 transition-all border ${
+                  isSelectingAoi
+                    ? 'bg-amber-950/60 text-amber-300 border-amber-500 animate-pulse'
+                    : 'bg-[#161F30] text-slate-200 border-[#1E293B] hover:border-slate-500'
                 }`}
               >
-                Esri Sat
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>{isSelectingAoi ? 'CLICK 2 CORNERS ON MAP...' : '📐 DEFINE CUSTOM BOUNDS'}</span>
+              </button>
+
+              {/* Preset Targets */}
+              <div>
+                <label className="text-[10px] text-slate-500 block mb-1">OPERATIONAL STUDY TARGETS:</label>
+                <select
+                  value={activePresetName}
+                  onChange={(e) => {
+                    const found = PRESET_AOIS.find((p) => p.name === e.target.value);
+                    if (found) handleSelectPresetAoi(found);
+                  }}
+                  className="w-full text-[11px] bg-[#070A11] border border-[#1E293B] rounded px-2 py-1.5 text-slate-200 focus:outline-none focus:border-cyan-500"
+                >
+                  {PRESET_AOIS.map((p) => (
+                    <option key={p.name} value={p.name}>
+                      {p.name} ({p.category})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Accept Target Button */}
+              {!isAoiAccepted && (
+                <button
+                  onClick={handleAcceptAoi}
+                  className="w-full py-2 px-3 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center justify-center gap-1.5 transition-all border border-emerald-400 shadow-md"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>ACCEPT AREA AS TARGET</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* STEP 2: DUAL-EPOCH TEMPORAL BASELINE */}
+          <div className={`p-2.5 rounded bg-[#0E131F] border border-[#1E293B] space-y-2.5 transition-all ${
+            !isAoiAccepted ? 'opacity-50 pointer-events-none' : ''
+          }`}>
+            <div className="flex items-center justify-between border-b border-[#1E293B] pb-1.5">
+              <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span>02 // TEMPORAL BASELINE</span>
+              </span>
+              <span className="text-[9px] text-slate-500">NO UPLOADS NEEDED</span>
+            </div>
+
+            {/* Current Epoch T2 */}
+            <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B] space-y-0.5 text-[10px]">
+              <div className="flex justify-between items-center">
+                <span className="text-slate-500">EPOCH T2 (CURRENT):</span>
+                <span className="text-emerald-400 font-bold">LATEST PASS</span>
+              </div>
+              <div className="text-slate-300">Sentinel-2 L2A BOA Surface Reflectance</div>
+              <div className="text-slate-500 text-[9px]">Auto-screened cloud cover: &lt; 5%</div>
+            </div>
+
+            {/* Baseline Epoch T1 */}
+            <div className="space-y-1.5">
+              <label className="text-[10px] text-slate-500 block">EPOCH T1 (HISTORICAL BASELINE):</label>
+              <div className="grid grid-cols-3 gap-1 text-[10px]">
+                {[
+                  { key: '1_month', label: '-1 MONTH' },
+                  { key: '6_months', label: '-6 MONTHS' },
+                  { key: '1_year', label: '-1 YR (DEF)' },
+                  { key: '3_years', label: '-3 YEARS' },
+                  { key: '5_years', label: '-5 YEARS' },
+                  { key: 'custom', label: 'CUSTOM' },
+                ].map((b) => (
+                  <button
+                    key={b.key}
+                    onClick={() => setBaselineMode(b.key as any)}
+                    className={`py-1 px-1.5 rounded text-center border transition-all ${
+                      baselineMode === b.key
+                        ? 'bg-cyan-950 text-cyan-300 border-cyan-500 font-bold'
+                        : 'bg-[#070A11] text-slate-400 border-[#1E293B] hover:border-slate-500'
+                    }`}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Cloud Filter Slider */}
+            <div className="space-y-1 pt-1 border-t border-[#1E293B]">
+              <div className="flex justify-between text-[10px]">
+                <span className="text-slate-500">CLOUD SCREEN THRESHOLD:</span>
+                <span className="text-slate-300 font-bold">&lt; {cloudThreshold}%</span>
+              </div>
+              <input
+                type="range"
+                min="5"
+                max="30"
+                step="5"
+                value={cloudThreshold}
+                onChange={(e) => setCloudThreshold(Number(e.target.value))}
+                className="w-full accent-cyan-400 h-1 bg-slate-800 rounded cursor-pointer"
+              />
+            </div>
+          </div>
+
+          {/* STEP 3: EXECUTE INGESTION & COMPARISON */}
+          <div className="space-y-2">
+            <button
+              onClick={handleExecuteAutonomousComparison}
+              disabled={processingInference || !isAoiAccepted}
+              className="w-full py-2.5 px-3 rounded bg-gradient-to-r from-blue-700 to-cyan-700 hover:from-blue-600 hover:to-cyan-600 disabled:opacity-40 text-white font-bold text-[11px] flex items-center justify-center gap-2 transition-all border border-cyan-400 shadow-lg cursor-pointer"
+            >
+              {processingInference ? (
+                <>
+                  <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                  <span>AUTONOMOUS PIPELINE EXECUTING...</span>
+                </>
+              ) : (
+                <>
+                  <Play className="w-3.5 h-3.5 fill-white" />
+                  <span>INITIATE SOURCING & INFERENCE</span>
+                </>
+              )}
+            </button>
+
+            {/* Tactical Processing Feed */}
+            {terminalLogs.length > 0 && (
+              <div className="p-2 rounded bg-black/90 border border-slate-800 text-[10px] space-y-1 max-h-32 overflow-y-auto">
+                <div className="text-slate-500 flex items-center gap-1 border-b border-slate-900 pb-0.5">
+                  <Terminal className="w-3 h-3 text-cyan-400" />
+                  <span>TELEMETRY STREAM:</span>
+                </div>
+                {terminalLogs.map((log, idx) => (
+                  <div key={idx} className="text-slate-400 leading-tight">
+                    <span className="text-cyan-500 mr-1">&gt;</span>
+                    {log}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Status Coordinate Bar */}
+        <div className="p-2 border-t border-[#1E293B] bg-[#0E131F] text-[10px] text-slate-400 flex justify-between items-center">
+          <span>LAT: {cursorCoords.lat.toFixed(4)}°</span>
+          <span>LON: {cursorCoords.lon.toFixed(4)}°</span>
+        </div>
+      </div>
+
+      {/* =========================================================================
+          CENTER CANVAS: GIS MAP & DIRECT IN-MAP CURTAIN SWIPE VIEWER
+          ========================================================================= */}
+      <div className="flex-1 relative h-full flex flex-col bg-black">
+        {/* Top Precision Ribbon */}
+        <div className="h-8 bg-[#090D16] border-b border-[#1E293B] px-3 flex items-center justify-between text-[11px] text-slate-400 z-10 select-none">
+          <div className="flex items-center space-x-3">
+            <span className="text-slate-500">TARGET:</span>
+            <span className="text-slate-200 font-bold">{activePresetName}</span>
+            <span className="text-slate-600">|</span>
+            <span className="text-slate-500">BOUNDS:</span>
+            <span className="text-cyan-400 font-semibold">{approxHa.toLocaleString()} Ha</span>
+          </div>
+
+          <div className="flex items-center space-x-2">
+            <span className="text-slate-500">BASEMAP:</span>
+            <div className="flex rounded border border-[#1E293B] bg-[#0E131F] p-0.5 text-[10px]">
+              <button
+                onClick={() => setBasemap('esri')}
+                className={`px-2 py-0.5 rounded transition-all ${
+                  basemap === 'esri' ? 'bg-[#1E293B] text-cyan-300 font-bold' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                ESRI SAT
               </button>
               <button
                 onClick={() => setBasemap('dark')}
-                className={`py-1 rounded text-center transition-all ${
-                  basemap === 'dark' ? 'bg-primary text-white font-semibold' : 'text-text-secondary hover:text-text-primary'
+                className={`px-2 py-0.5 rounded transition-all ${
+                  basemap === 'dark' ? 'bg-[#1E293B] text-cyan-300 font-bold' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                Dark Matter
+                DARK MATTER
               </button>
               <button
                 onClick={() => setBasemap('osm')}
-                className={`py-1 rounded text-center transition-all ${
-                  basemap === 'osm' ? 'bg-primary text-white font-semibold' : 'text-text-secondary hover:text-text-primary'
+                className={`px-2 py-0.5 rounded transition-all ${
+                  basemap === 'osm' ? 'bg-[#1E293B] text-cyan-300 font-bold' : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                OSM Streets
+                OSM
               </button>
             </div>
           </div>
         </div>
 
-        {/* Catalog List */}
-        <div className="flex-1 overflow-y-auto p-3 space-y-2">
-          {filteredImages.map((img) => {
-            const isSelected = selectedImage?.id === img.id;
-            const hasGT = img.band_metadata && 'ground_truth_path' in img.band_metadata;
-            const city = img.band_metadata?.city || null;
-
-            return (
-              <div
-                key={img.id}
-                onClick={() => handleSelectImage(img)}
-                className={`p-2.5 rounded-xl border cursor-pointer transition-all ${
-                  isSelected
-                    ? 'bg-primary/10 border-primary shadow-sm'
-                    : 'bg-surface-light/40 border-surface-border hover:border-text-muted'
-                }`}
-              >
-                <div className="flex space-x-2.5">
-                  <div className="w-14 h-14 rounded-lg bg-surface-light border border-surface-border overflow-hidden shrink-0 flex items-center justify-center">
-                    {img.preview_path ? (
-                      <img
-                        src={api.getImagePreviewUrl(img.id)}
-                        alt={img.filename}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <Layers className="w-5 h-5 text-text-muted" />
-                    )}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs font-semibold text-text-primary truncate">
-                      {city || img.filename}
-                    </div>
-                    <div className="text-[10px] font-mono text-accent-teal mt-0.5">{img.sensor}</div>
-
-                    {hasGT && (
-                      <span className="inline-flex items-center gap-1 text-[9px] font-mono px-1.5 py-0.2 rounded bg-accent-emerald/10 text-accent-emerald border border-accent-emerald/30 mt-1">
-                        <ShieldCheck className="w-2.5 h-2.5" />
-                        <span>Ground Truth</span>
-                      </span>
-                    )}
-
-                    <div className="text-[10px] font-mono text-text-muted mt-1">
-                      {img.acquisition_date ? new Date(img.acquisition_date).toLocaleDateString() : 'N/A'} | {img.resolution}m/px
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Footer Coordinate Readout */}
-        <div className="p-2.5 border-t border-surface-border bg-surface-light/40 text-[10px] font-mono text-text-secondary flex justify-between items-center">
-          <span>Lat: {cursorCoords.lat.toFixed(4)}°</span>
-          <span>Lon: {cursorCoords.lon.toFixed(4)}°</span>
-          {isSelectingAoi && <span className="text-accent-amber font-bold animate-pulse">DRAWING AOI</span>}
-        </div>
-      </div>
-
-      {/* Main Map Canvas */}
-      <div className="flex-1 relative h-full flex flex-col">
-        {/* Top Floating Research Hotspots Ribbon */}
-        <div className="absolute top-3 left-4 z-[1000] flex items-center space-x-2 bg-surface/90 backdrop-blur-md border border-surface-border rounded-xl p-1.5 shadow-xl max-w-[calc(100%-28rem)] overflow-x-auto">
-          <div className="flex items-center gap-1.5 px-2 text-[11px] font-mono text-primary-light font-bold shrink-0">
-            <Globe className="w-3.5 h-3.5" />
-            <span>Hotspots:</span>
-          </div>
-
-          {hotspots.map((h) => {
-            const isActive = activeHotspot === h.id;
-            return (
-              <button
-                key={h.id}
-                onClick={() => handleSelectHotspot(h)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-mono transition-all shrink-0 flex items-center gap-1 ${
-                  isActive
-                    ? 'bg-primary text-white font-semibold shadow-sm'
-                    : 'bg-surface-light text-text-secondary hover:text-text-primary border border-surface-border'
-                }`}
-              >
-                <span>{h.name.split(',')[0]}</span>
-                <span className="text-[9px] opacity-75 font-normal">({h.category})</span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Leaflet Map */}
-        <div className={`flex-1 w-full h-full ${isSelectingAoi ? 'cursor-crosshair' : ''}`}>
+        {/* Map Container */}
+        <div className={`flex-1 w-full h-full relative ${isSelectingAoi ? 'cursor-crosshair' : ''}`}>
           <MapContainer
             center={mapCenter}
             zoom={mapZoom}
@@ -554,475 +618,277 @@ export const SatelliteExplorer: React.FC = () => {
               />
             )}
 
-            {/* Registered Raster Footprint Boundaries */}
-            {images.map((img) => {
-              if (!img.bounds) return null;
-              const bounds: [[number, number], [number, number]] = [
-                [img.bounds.min_lat, img.bounds.min_lon],
-                [img.bounds.max_lat, img.bounds.max_lon]
-              ];
-              const isSelected = selectedImage?.id === img.id;
-              const hasGT = img.band_metadata && 'ground_truth_path' in img.band_metadata;
+            {/* Target AOI Boundary (High-Contrast Cyan Box) */}
+            <Rectangle
+              bounds={aoiBounds}
+              pathOptions={{
+                color: '#06B6D4',
+                weight: 2,
+                dashArray: '5, 5',
+                fillColor: '#06B6D4',
+                fillOpacity: 0.12,
+              }}
+            >
+              <Tooltip permanent direction="top" className="bg-[#090D16] text-cyan-300 font-mono text-[10px] border border-cyan-500/60 px-2 py-0.5 rounded shadow-lg">
+                TARGET: {activePresetName} ({approxHa} Ha)
+              </Tooltip>
+            </Rectangle>
 
-              return (
-                <Rectangle
-                  key={img.id}
-                  bounds={bounds}
-                  pathOptions={{
-                    color: isSelected ? '#3B82F6' : hasGT ? '#10B981' : '#0D9488',
-                    weight: isSelected ? 3 : 1.5,
-                    fillOpacity: isSelected ? 0.35 : 0.12
-                  }}
-                  eventHandlers={{
-                    click: () => {
-                      if (!isSelectingAoi) handleSelectImage(img);
-                    }
-                  }}
-                >
-                  <Popup className="text-xs font-mono">
-                    <div className="font-bold text-text-primary">
-                      {img.band_metadata?.city || img.filename}
-                    </div>
-                    <div>Sensor: {img.sensor}</div>
-                    <div>Spatial Resolution: {img.resolution}m</div>
-                    <div>CRS: {img.crs}</div>
-                    {hasGT && <div className="text-accent-emerald font-bold mt-1">✔ Ground Truth Annotated</div>}
-                  </Popup>
-                </Rectangle>
-              );
-            })}
-
-            {/* Selected AOI Boundary (High-Visibility Neon Cyan Rectangle) */}
-            {aoiBounds && (
-              <Rectangle
-                bounds={aoiBounds}
-                pathOptions={{
-                  color: '#06B6D4',
-                  weight: 2.5,
-                  dashArray: '6, 6',
-                  fillColor: '#06B6D4',
-                  fillOpacity: 0.18,
-                }}
-              >
-                <Tooltip permanent direction="top" className="bg-surface/95 text-cyan-400 font-mono text-[10px] border border-cyan-500/40 px-2 py-0.5 rounded shadow-lg">
-                  📍 Active AOI Extent ({activePresetName})
-                </Tooltip>
-              </Rectangle>
-            )}
-
-            {/* In-progress AOI Start Point Marker */}
+            {/* First Corner Temporary Marker */}
             {aoiStartPoint && (
               <Marker position={aoiStartPoint}>
                 <Popup className="font-mono text-xs">Corner 1: [{aoiStartPoint[0].toFixed(4)}, {aoiStartPoint[1].toFixed(4)}]</Popup>
               </Marker>
             )}
+
+            {/* Render Vector Polygons from AI Change Detection */}
+            {showVectorPolygons && aoiResult && aoiResult.geojson_polygons && (
+              <GeoJSON
+                data={aoiResult.geojson_polygons}
+                style={(feature) => {
+                  const type = feature?.properties?.change_type || '';
+                  let color = '#E11D48'; // Red for deforestation
+                  if (type.includes('Urban')) color = '#F59E0B'; // Amber
+                  if (type.includes('Water') || type.includes('Flood')) color = '#3B82F6'; // Blue
+                  if (type.includes('Agri')) color = '#10B981'; // Green
+                  return {
+                    color: color,
+                    weight: 2,
+                    fillColor: color,
+                    fillOpacity: 0.45,
+                  };
+                }}
+              />
+            )}
           </MapContainer>
-        </div>
 
-        {/* Right Floating Console: Atmospheric Telemetry & AOI Intelligence HUD */}
-        <div className="absolute top-3 right-4 z-[1000] w-96 max-h-[calc(100vh-6rem)] overflow-y-auto bg-surface/95 backdrop-blur-md border border-surface-border rounded-2xl p-4 shadow-2xl space-y-4">
-          {/* Header & Mode Tabs */}
-          <div className="flex items-center justify-between border-b border-surface-border pb-2.5">
-            <div className="flex items-center gap-1.5">
-              <Radio className="w-4 h-4 text-accent-teal animate-pulse" />
-              <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider">
-                Geospatial HUD
-              </h3>
-            </div>
-
-            <div className="flex rounded-lg bg-surface-light p-0.5 border border-surface-border text-[10px] font-mono">
-              <button
-                onClick={() => setActiveRightTab('aoi')}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  activeRightTab === 'aoi' ? 'bg-primary text-white font-semibold' : 'text-text-muted hover:text-text-primary'
-                }`}
-              >
-                AOI & Weather
-              </button>
-              <button
-                onClick={() => setActiveRightTab('scene')}
-                className={`px-2.5 py-1 rounded-md transition-all ${
-                  activeRightTab === 'scene' ? 'bg-primary text-white font-semibold' : 'text-text-muted hover:text-text-primary'
-                }`}
-              >
-                Scene Specs
-              </button>
-            </div>
-          </div>
-
-          {activeRightTab === 'aoi' ? (
-            <div className="space-y-3.5">
-              {/* AOI Details Header */}
-              <div className="p-3 rounded-xl bg-surface-light/60 border border-surface-border space-y-2">
-                <div className="flex items-center justify-between">
-                  <div className="text-[11px] font-mono text-primary-light font-bold flex items-center gap-1.5">
-                    <Crosshair className="w-3.5 h-3.5" />
-                    <span className="truncate max-w-[200px]">{activePresetName}</span>
-                  </div>
-                  <span className="text-[9px] font-mono px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/30">
-                    AOI Active
-                  </span>
-                </div>
-
-                {selectedAoi ? (
-                  <div className="text-[10px] font-mono text-text-muted space-y-0.5">
-                    <div className="flex justify-between">
-                      <span>Bounding Box:</span>
-                      <span className="text-text-primary">
-                        [{selectedAoi[0].toFixed(2)}, {selectedAoi[1].toFixed(2)}, {selectedAoi[2].toFixed(2)}, {selectedAoi[3].toFixed(2)}]
-                      </span>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-[10px] font-mono text-text-muted">
-                    No AOI active. Use the 📐 Select AOI tool or pick a preset.
-                  </div>
-                )}
-              </div>
-
-              {/* ISRO-Grade Atmospheric & Meteorological Radar HUD */}
-              <div className="p-3.5 rounded-xl bg-gradient-to-br from-surface-light/80 to-surface-light/30 border border-surface-border space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-text-secondary flex items-center gap-1">
-                    <Activity className="w-3 h-3 text-accent-teal" />
-                    <span>Atmospheric Telemetry (ECMWF)</span>
-                  </span>
-                  <button
-                    onClick={() => selectedAoi && fetchWeather(selectedAoi)}
-                    disabled={loadingWeather}
-                    className="p-1 rounded text-text-muted hover:text-text-primary hover:bg-surface-light transition-all"
-                    title="Refresh Atmospheric Telemetry"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${loadingWeather ? 'animate-spin' : ''}`} />
-                  </button>
-                </div>
-
-                {loadingWeather ? (
-                  <div className="py-6 text-center text-xs font-mono text-text-muted flex items-center justify-center gap-2">
-                    <div className="w-3.5 h-3.5 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                    <span>Synchronizing NWP reanalysis feed...</span>
-                  </div>
-                ) : weather ? (
-                  <div className="space-y-3">
-                    {/* Temperature & Wind Grid */}
-                    <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                      {/* Temperature */}
-                      <div className="p-2.5 rounded-lg bg-surface border border-surface-border space-y-1">
-                        <div className="text-[10px] text-text-muted flex items-center gap-1">
-                          <Thermometer className="w-3.5 h-3.5 text-accent-amber" />
-                          <span>Air Temp (2m)</span>
-                        </div>
-                        <div className="text-base font-bold text-text-primary">
-                          {weather.temperature_c}°C
-                        </div>
-                        <div className="text-[9px] text-text-muted">
-                          Feels like {weather.apparent_temperature_c}°C ({weather.temperature_f}°F)
-                        </div>
-                      </div>
-
-                      {/* Wind Vector Compass */}
-                      <div className="p-2.5 rounded-lg bg-surface border border-surface-border space-y-1">
-                        <div className="text-[10px] text-text-muted flex items-center justify-between">
-                          <span className="flex items-center gap-1">
-                            <Wind className="w-3.5 h-3.5 text-accent-teal" />
-                            <span>Wind Vector</span>
-                          </span>
-                          <Navigation
-                            className="w-3.5 h-3.5 text-cyan-400 transition-transform duration-500"
-                            style={{ transform: `rotate(${weather.wind.direction_degrees}deg)` }}
-                          />
-                        </div>
-                        <div className="text-base font-bold text-text-primary">
-                          {weather.wind.speed_kmh} <span className="text-[10px] font-normal text-text-muted">km/h</span>
-                        </div>
-                        <div className="text-[9px] text-text-muted">
-                          {weather.wind.direction_cardinal} ({weather.wind.direction_degrees}°) | Gusts {weather.wind.gusts_kmh}km/h
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Cloud Cover & Optical Viability */}
-                    <div className="p-2.5 rounded-lg bg-surface border border-surface-border space-y-2">
-                      <div className="flex items-center justify-between text-xs font-mono">
-                        <div className="text-[10px] text-text-muted flex items-center gap-1">
-                          <Cloud className="w-3.5 h-3.5 text-primary-light" />
-                          <span>Total Cloud Cover</span>
-                        </div>
-                        <span className="font-bold text-text-primary">{weather.cloud_cover_pct}%</span>
-                      </div>
-
-                      {/* Progress bar */}
-                      <div className="w-full bg-surface-light rounded-full h-1.5 overflow-hidden">
-                        <div
-                          className={`h-full transition-all duration-500 ${
-                            weather.cloud_cover_pct < 20
-                              ? 'bg-accent-emerald'
-                              : weather.cloud_cover_pct < 50
-                              ? 'bg-accent-amber'
-                              : 'bg-accent-rose'
-                          }`}
-                          style={{ width: `${weather.cloud_cover_pct}%` }}
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between pt-1 border-t border-surface-border text-[10px] font-mono">
-                        <span className="text-text-muted">EO Optical Viability:</span>
-                        <span
-                          className={`px-1.5 py-0.2 rounded font-bold ${
-                            weather.satellite_viability.viability_grade === 'EXCELLENT'
-                              ? 'bg-accent-emerald/10 text-accent-emerald border border-accent-emerald/30'
-                              : weather.satellite_viability.viability_grade === 'MODERATE'
-                              ? 'bg-accent-amber/10 text-accent-amber border border-accent-amber/30'
-                              : 'bg-accent-rose/10 text-accent-rose border border-accent-rose/30'
-                          }`}
-                        >
-                          {weather.satellite_viability.viability_grade} ({weather.satellite_viability.viability_score}/100)
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Rain, Humidity & Pressure Mini-Bar */}
-                    <div className="grid grid-cols-3 gap-1.5 text-[10px] font-mono">
-                      <div className="p-1.5 rounded bg-surface border border-surface-border text-center">
-                        <div className="text-text-muted flex items-center justify-center gap-1">
-                          <Droplets className="w-2.5 h-2.5 text-blue-400" />
-                          <span>Rain</span>
-                        </div>
-                        <div className="font-bold text-text-primary mt-0.5">{weather.precipitation_mm} mm</div>
-                      </div>
-                      <div className="p-1.5 rounded bg-surface border border-surface-border text-center">
-                        <div className="text-text-muted">Humidity</div>
-                        <div className="font-bold text-text-primary mt-0.5">{weather.relative_humidity_pct}%</div>
-                      </div>
-                      <div className="p-1.5 rounded bg-surface border border-surface-border text-center">
-                        <div className="text-text-muted">Pressure</div>
-                        <div className="font-bold text-text-primary mt-0.5">{weather.surface_pressure_hpa} hPa</div>
-                      </div>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="text-[11px] font-mono text-text-muted py-2 text-center">
-                    Click any point on the map or select an AOI to retrieve atmospheric readings.
-                  </div>
-                )}
-              </div>
-
-              {/* ACTION: Track Changes for AOI */}
-              <div className="space-y-2">
+          {/* DUAL-EPOCH CURTAIN SWIPE OVERLAY (Renders directly when compared) */}
+          {showCurtainSwipe && aoiResult && aoiResult.temporal_epochs && (
+            <div className="absolute bottom-4 left-4 z-[1000] w-96 rounded-lg bg-[#090D16]/95 border border-[#1E293B] p-3 shadow-2xl space-y-2 backdrop-blur-md">
+              <div className="flex items-center justify-between border-b border-[#1E293B] pb-1.5 text-[11px]">
+                <span className="font-bold text-slate-200 flex items-center gap-1.5">
+                  <SplitSquareVertical className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>IN-MAP DUAL-EPOCH CURTAIN SWIPE</span>
+                </span>
                 <button
-                  onClick={handleTrackAoiChanges}
-                  disabled={trackingChanges || !selectedAoi}
-                  className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-primary to-accent-teal text-white font-mono font-bold text-xs shadow-lg hover:shadow-primary/20 flex items-center justify-center gap-2 transition-all disabled:opacity-50 cursor-pointer"
+                  onClick={() => setShowCurtainSwipe(false)}
+                  className="text-slate-500 hover:text-slate-300 text-[10px]"
                 >
-                  {trackingChanges ? (
-                    <>
-                      <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                      <span>Computing AOI Change Vectors...</span>
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="w-4 h-4 text-cyan-200" />
-                      <span>🛰️ Track Changes in Selected AOI</span>
-                    </>
-                  )}
+                  MINIMIZE
                 </button>
               </div>
 
-              {/* Change Detection Intelligence Results */}
-              {aoiResult && (
-                <div className="p-3.5 rounded-xl bg-surface-light/60 border border-primary/40 space-y-3 animate-fade-in">
-                  <div className="flex items-center justify-between border-b border-surface-border pb-2">
-                    <span className="text-[10px] font-mono uppercase tracking-wider text-primary-light font-bold flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-accent-emerald" />
-                      <span>AOI Change Analytics</span>
-                    </span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-primary/20 text-primary-light font-bold">
-                      {aoiResult.change_quantification.change_percentage_of_scene}% Altered
-                    </span>
-                  </div>
+              {/* Curtain Canvas */}
+              <div className="relative w-full h-44 rounded overflow-hidden border border-[#1E293B] bg-black select-none">
+                {/* Earlier Image T1 */}
+                {aoiResult.temporal_epochs.t1_epoch.preview_url && (
+                  <img
+                    src={`http://127.0.0.1:8000${aoiResult.temporal_epochs.t1_epoch.preview_url}`}
+                    alt="Epoch T1"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                )}
 
-                  <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                    <div className="p-2 rounded-lg bg-surface border border-surface-border">
-                      <div className="text-[10px] text-text-muted">Total AOI Area</div>
-                      <div className="font-bold text-text-primary text-sm mt-0.5">
-                        {aoiResult.aoi_spatial.area_hectares.toFixed(1)} <span className="text-[10px] font-normal text-text-muted">Ha</span>
-                      </div>
-                      <div className="text-[9px] text-text-muted">({aoiResult.aoi_spatial.area_sq_km.toFixed(2)} km²)</div>
-                    </div>
-
-                    <div className="p-2 rounded-lg bg-surface border border-surface-border">
-                      <div className="text-[10px] text-text-muted">Changed Ground Area</div>
-                      <div className="font-bold text-accent-rose text-sm mt-0.5">
-                        {aoiResult.change_quantification.total_changed_ha.toFixed(1)} <span className="text-[10px] font-normal text-text-muted">Ha</span>
-                      </div>
-                      <div className="text-[9px] text-text-muted">Polygons: {aoiResult.change_quantification.polygon_count}</div>
-                    </div>
-                  </div>
-
-                  {/* Dominant Transition Class */}
-                  <div className="p-2 rounded-lg bg-surface border border-surface-border text-xs font-mono">
-                    <div className="text-[10px] text-text-muted">Dominant Transition Vector:</div>
-                    <div className="font-bold text-accent-amber mt-0.5 flex items-center gap-1.5">
-                      <span>{aoiResult.change_quantification.dominant_transition}</span>
-                    </div>
-                  </div>
-
-                  {/* Environmental Correlation Synthesizer */}
-                  {aoiResult.environmental_correlation_insights && aoiResult.environmental_correlation_insights.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-[10px] font-mono uppercase tracking-wider text-text-secondary flex items-center gap-1">
-                        <Activity className="w-3 h-3 text-accent-teal" />
-                        <span>Atmosphere-Change Correlation</span>
-                      </div>
-                      <div className="p-2.5 rounded-lg bg-surface border border-surface-border text-[10px] font-mono text-text-secondary space-y-1.5">
-                        {aoiResult.environmental_correlation_insights.map((insight, idx) => (
-                          <div key={idx} className="flex items-start gap-1.5">
-                            <span className="text-primary-light shrink-0">▸</span>
-                            <span>{insight}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Link to Change Detection Studio */}
-                  <div className="pt-1">
-                    <a
-                      href="/detection"
-                      className="inline-flex items-center justify-center gap-1.5 w-full py-1.5 px-3 rounded-lg bg-surface-light hover:bg-surface-light/80 text-text-primary text-[11px] font-mono border border-surface-border transition-all"
-                    >
-                      <span>Open Full Multi-Temporal Studio</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            /* Scene Specs Tab */
-            selectedImage ? (
-              <div className="space-y-3">
-                <div className="flex items-start justify-between">
-                  <div>
-                    <span className="text-[10px] font-mono text-primary-light uppercase tracking-wider">
-                      Inspected Acquisition
-                    </span>
-                    <h3 className="text-xs font-bold text-text-primary truncate">
-                      {selectedImage.band_metadata?.city || selectedImage.filename}
-                    </h3>
-                  </div>
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-accent-teal/10 text-accent-teal border border-accent-teal/30">
-                    {selectedImage.sensor}
-                  </span>
-                </div>
-
-                {selectedImage.preview_path && (
-                  <div className="w-full h-36 rounded-lg overflow-hidden border border-surface-border bg-black">
+                {/* Later Image T2 with Inset Clip */}
+                {aoiResult.temporal_epochs.t2_epoch.preview_url && (
+                  <div
+                    className="absolute inset-0 pointer-events-none"
+                    style={{ clipPath: `inset(0 ${100 - swipeDividerPos}% 0 0)` }}
+                  >
                     <img
-                      src={api.getImagePreviewUrl(selectedImage.id)}
-                      alt="Preview"
+                      src={`http://127.0.0.1:8000${aoiResult.temporal_epochs.t2_epoch.preview_url}`}
+                      alt="Epoch T2"
                       className="w-full h-full object-cover"
                     />
+                    <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-black/80 text-white font-mono text-[9px] border border-white/20">
+                      T2 ({aoiResult.temporal_epochs.t2_epoch.date.split('T')[0]})
+                    </span>
                   </div>
                 )}
 
-                <div className="space-y-1.5 text-xs font-mono text-text-secondary border-t border-surface-border pt-2">
-                  <div className="flex justify-between">
-                    <span>Acquisition Date:</span>
-                    <span className="text-text-primary">
-                      {selectedImage.acquisition_date ? new Date(selectedImage.acquisition_date).toLocaleDateString() : 'N/A'}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>CRS Projection:</span>
-                    <span className="text-text-primary">{selectedImage.crs}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Pixel Resolution:</span>
-                    <span className="text-text-primary">{selectedImage.resolution} m/px</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Dimensions:</span>
-                    <span className="text-text-primary">{selectedImage.width} x {selectedImage.height} px</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Spectral Bands:</span>
-                    <span className="text-text-primary">{selectedImage.channels} Channels (RGB + NIR)</span>
-                  </div>
-                </div>
+                <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/80 text-white font-mono text-[9px] border border-white/20">
+                  T1 ({aoiResult.temporal_epochs.t1_epoch.date.split('T')[0]})
+                </span>
+
+                {/* Vertical Divider Line */}
+                <div
+                  className="absolute top-0 bottom-0 w-0.5 bg-cyan-400 shadow-lg pointer-events-none"
+                  style={{ left: `${swipeDividerPos}%` }}
+                />
               </div>
-            ) : (
-              <div className="text-xs font-mono text-text-muted py-8 text-center">
-                Select a scene from the left catalog or click any footprint rectangle on the map.
+
+              {/* Slider Control */}
+              <div className="flex items-center space-x-2 text-[10px]">
+                <span className="text-slate-500">T1</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={swipeDividerPos}
+                  onChange={(e) => setSwipeDividerPos(Number(e.target.value))}
+                  className="flex-1 accent-cyan-400 h-1 bg-slate-800 rounded cursor-pointer"
+                />
+                <span className="text-slate-500">T2</span>
               </div>
-            )
+            </div>
           )}
         </div>
+      </div>
 
-        {/* Live STAC Search Results Bottom Drawer */}
-        {stacDrawerOpen && (
-          <div className="absolute bottom-4 left-6 right-6 z-[1000] bg-surface/95 backdrop-blur-md border border-surface-border rounded-xl p-4 shadow-2xl space-y-3 max-h-72 overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-surface-border pb-2">
-              <div className="flex items-center gap-2">
-                <Compass className="w-4 h-4 text-accent-teal" />
-                <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider">
-                  Live Sentinel-2 Orbital Granules (AWS Earth Search STAC)
-                </h3>
-              </div>
-              <button
-                onClick={() => setStacDrawerOpen(false)}
-                className="text-xs font-mono text-text-muted hover:text-text-primary px-2 py-0.5 rounded bg-surface-light border border-surface-border"
-              >
-                Close Drawer
-              </button>
+      {/* =========================================================================
+          RIGHT DOCK: TECHNICAL ANALYTICS DOSSIER & ATMOSPHERIC TELEMETRY
+          ========================================================================= */}
+      <div className="w-84 border-l border-[#1E293B] bg-[#090D16] flex flex-col shrink-0 z-20 select-none overflow-y-auto p-3 space-y-3.5">
+        <div className="border-b border-[#1E293B] pb-2 flex items-center justify-between">
+          <span className="font-bold tracking-wider text-slate-100 uppercase text-[11px] flex items-center gap-1.5">
+            <Activity className="w-3.5 h-3.5 text-cyan-400" />
+            <span>ANALYTICS INSPECTOR</span>
+          </span>
+          <span className="text-[9px] px-1.5 py-0.2 rounded bg-[#0E131F] text-slate-400 border border-[#1E293B]">
+            ECMWF / NWP
+          </span>
+        </div>
+
+        {/* Change Quantification Summary */}
+        {aoiResult ? (
+          <div className="p-3 rounded bg-[#0E131F] border border-cyan-800/60 space-y-2.5">
+            <div className="flex justify-between items-center border-b border-[#1E293B] pb-1.5">
+              <span className="text-[10px] text-cyan-400 font-bold uppercase">CHANGE QUANTIFICATION</span>
+              <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-950 text-rose-400 border border-rose-800 font-bold">
+                {aoiResult.change_quantification.change_percentage_of_scene}% ALTERED
+              </span>
             </div>
 
-            {searchingStac ? (
-              <div className="py-8 text-center text-xs font-mono text-text-secondary flex items-center justify-center gap-2">
-                <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin" />
-                <span>Interrogating AWS Earth Search STAC Catalog for Sentinel-2 Level-2A assets...</span>
+            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+              <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B]">
+                <div className="text-slate-500">TOTAL AOI EXTENT:</div>
+                <div className="text-slate-200 font-bold text-xs mt-0.5">
+                  {aoiResult.aoi_spatial.area_hectares.toFixed(1)} Ha
+                </div>
+                <div className="text-slate-500 text-[9px]">({aoiResult.aoi_spatial.area_sq_km.toFixed(2)} km²)</div>
               </div>
-            ) : stacGranules.length === 0 ? (
-              <div className="py-6 text-center text-xs font-mono text-text-muted">
-                No cloudless granules found in date interval. Try adjusting search range.
+
+              <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B]">
+                <div className="text-slate-500">CHANGED SURFACE:</div>
+                <div className="text-rose-400 font-bold text-xs mt-0.5">
+                  {aoiResult.change_quantification.total_changed_ha.toFixed(1)} Ha
+                </div>
+                <div className="text-slate-500 text-[9px]">{aoiResult.change_quantification.polygon_count} Polygons</div>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-                {stacGranules.map((g) => (
-                  <div
-                    key={g.id}
-                    className="p-3 rounded-lg bg-surface-light/50 border border-surface-border space-y-2 text-xs font-mono"
-                  >
-                    <div className="flex items-start justify-between gap-1">
-                      <div className="text-[11px] font-bold text-text-primary truncate" title={g.id}>
-                        {g.id}
-                      </div>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary-light shrink-0">
-                        ☁️ {g.cloud_cover}%
-                      </span>
-                    </div>
+            </div>
 
-                    {g.thumbnail_url && (
-                      <div className="w-full h-24 rounded bg-black overflow-hidden border border-surface-border">
-                        <img
-                          src={g.thumbnail_url}
-                          alt="Granule Preview"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                    )}
+            <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B] text-[10px]">
+              <div className="text-slate-500">PRIMARY TRANSITION VECTOR:</div>
+              <div className="text-amber-400 font-bold mt-0.5">
+                {aoiResult.change_quantification.dominant_transition}
+              </div>
+            </div>
 
-                    <div className="text-[10px] text-text-secondary space-y-0.5">
-                      <div>Date: {new Date(g.datetime).toLocaleDateString()} {new Date(g.datetime).toLocaleTimeString()}</div>
-                      <div>Sun Elevation: {g.sun_elevation}°</div>
-                      <div>Platform: {g.platform}</div>
-                    </div>
-                  </div>
+            {/* Environmental Insights */}
+            {aoiResult.environmental_correlation_insights && (
+              <div className="p-2 rounded bg-[#070A11] border border-[#1E293B] text-[10px] space-y-1">
+                <div className="text-slate-500 font-bold">PHYSICAL CORRELATION:</div>
+                {aoiResult.environmental_correlation_insights.map((ins, i) => (
+                  <p key={i} className="text-slate-300 leading-tight">
+                    ▸ {ins}
+                  </p>
                 ))}
               </div>
             )}
           </div>
+        ) : (
+          <div className="p-3 rounded bg-[#0E131F] border border-[#1E293B] text-[10px] text-slate-500 text-center py-6">
+            Lock an AOI boundary and click "Initiate Sourcing & Inference" to compute metric change analytics.
+          </div>
         )}
+
+        {/* Atmospheric Telemetry Console */}
+        <div className="p-3 rounded bg-[#0E131F] border border-[#1E293B] space-y-2.5">
+          <div className="flex justify-between items-center border-b border-[#1E293B] pb-1.5">
+            <span className="text-[10px] text-slate-400 font-bold uppercase flex items-center gap-1">
+              <Cloud className="w-3.5 h-3.5 text-cyan-400" />
+              <span>ATMOSPHERIC TELEMETRY</span>
+            </span>
+            <span className="text-[9px] text-slate-500">ECMWF ERA5</span>
+          </div>
+
+          {loadingWeather ? (
+            <div className="py-4 text-center text-slate-500 text-[10px]">Synchronizing atmospheric telemetry...</div>
+          ) : weather ? (
+            <div className="space-y-2 text-[10px]">
+              {/* Temperature & Wind */}
+              <div className="grid grid-cols-2 gap-1.5">
+                <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B]">
+                  <div className="text-slate-500 flex items-center gap-1">
+                    <Thermometer className="w-3 h-3 text-amber-400" />
+                    <span>AIR TEMP (2m)</span>
+                  </div>
+                  <div className="text-slate-100 font-bold text-xs mt-0.5">{weather.temperature_c}°C</div>
+                  <div className="text-slate-500 text-[9px]">Feels {weather.apparent_temperature_c}°C</div>
+                </div>
+
+                <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B]">
+                  <div className="text-slate-500 flex items-center justify-between">
+                    <span className="flex items-center gap-1">
+                      <Wind className="w-3 h-3 text-cyan-400" />
+                      <span>WIND</span>
+                    </span>
+                    <Navigation
+                      className="w-3 h-3 text-cyan-400"
+                      style={{ transform: `rotate(${weather.wind.direction_degrees}deg)` }}
+                    />
+                  </div>
+                  <div className="text-slate-100 font-bold text-xs mt-0.5">{weather.wind.speed_kmh} km/h</div>
+                  <div className="text-slate-500 text-[9px]">{weather.wind.direction_cardinal} ({weather.wind.direction_degrees}°)</div>
+                </div>
+              </div>
+
+              {/* Cloud Attenuation */}
+              <div className="p-1.5 rounded bg-[#070A11] border border-[#1E293B] space-y-1">
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-500">TOTAL CLOUD COVER:</span>
+                  <span className="text-slate-200 font-bold">{weather.cloud_cover_pct}%</span>
+                </div>
+                <div className="w-full bg-slate-800 rounded-full h-1 overflow-hidden">
+                  <div
+                    className={`h-full ${weather.cloud_cover_pct < 20 ? 'bg-emerald-400' : 'bg-amber-400'}`}
+                    style={{ width: `${weather.cloud_cover_pct}%` }}
+                  />
+                </div>
+                <div className="flex justify-between text-[9px] text-slate-500 pt-0.5">
+                  <span>OPTICAL VIABILITY:</span>
+                  <span className="text-emerald-400 font-bold">{weather.satellite_viability.viability_grade}</span>
+                </div>
+              </div>
+
+              {/* Barometer & Moisture */}
+              <div className="grid grid-cols-2 gap-1.5 text-[9px]">
+                <div className="p-1 rounded bg-[#070A11] border border-[#1E293B]">
+                  <span className="text-slate-500">RAIN:</span>
+                  <span className="text-slate-200 font-bold ml-1">{weather.precipitation_mm} mm</span>
+                </div>
+                <div className="p-1 rounded bg-[#070A11] border border-[#1E293B]">
+                  <span className="text-slate-500">PRESSURE:</span>
+                  <span className="text-slate-200 font-bold ml-1">{weather.surface_pressure_hpa} hPa</span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="text-slate-500 text-center py-2">Atmospheric telemetry unavailable.</div>
+          )}
+        </div>
+
+        {/* Mission Dossier & Export Actions */}
+        <div className="space-y-1.5 pt-1 border-t border-[#1E293B]">
+          <button
+            onClick={handleExportPdfReport}
+            disabled={downloadingPdf}
+            className="w-full py-1.5 px-2.5 rounded bg-[#161F30] hover:bg-[#1E293B] text-slate-200 border border-[#1E293B] text-[10px] font-bold flex items-center justify-center gap-1.5 transition-all shadow-sm"
+          >
+            <Download className="w-3 h-3 text-cyan-400" />
+            <span>{downloadingPdf ? 'COMPILING PDF DOSSIER...' : 'EXPORT PDF INTELLIGENCE DOSSIER'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

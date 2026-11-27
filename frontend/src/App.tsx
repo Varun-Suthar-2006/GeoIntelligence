@@ -35,8 +35,9 @@ export const App: React.FC = () => {
             <Sidebar />
             <main className="flex-1 overflow-y-auto">
               <Routes>
-                <Route path="/" element={<Overview />} />
+                <Route path="/" element={<SatelliteExplorer />} />
                 <Route path="/explorer" element={<SatelliteExplorer />} />
+                <Route path="/overview" element={<Overview />} />
                 <Route path="/comparison" element={<ImageComparison />} />
                 <Route path="/detection" element={<ChangeDetection />} />
                 <Route path="/geospatial" element={<GeospatialIntelligence />} />

@@ -148,6 +148,10 @@ export const api = {
     model_id?: string;
     threshold?: number;
     min_area_m2?: number;
+    baseline_mode?: string;
+    t1_date?: string;
+    t2_date?: string;
+    cloud_threshold?: number;
   }): Promise<AOITrackResult> =>
     fetch(`${API_BASE}/environmental/aoi-track`, {
       method: 'POST',

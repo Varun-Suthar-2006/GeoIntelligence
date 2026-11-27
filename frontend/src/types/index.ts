@@ -253,6 +253,29 @@ export interface AOITrackResult {
     perimeter_meters: number;
     crs_used: string;
   };
+  temporal_epochs?: {
+    baseline_mode: string;
+    t1_epoch: {
+      id: string;
+      filename: string;
+      sensor: string;
+      date: string;
+      preview_url?: string;
+      cloud_pct: number;
+      resolution: number;
+    };
+    t2_epoch: {
+      id: string;
+      filename: string;
+      sensor: string;
+      date: string;
+      preview_url?: string;
+      cloud_pct: number;
+      resolution: number;
+    };
+    heatmap_url?: string;
+    overlay_url?: string;
+  };
   meteorological_intelligence: MeteorologicalIntelligence;
   satellite_scenes_evaluated: {
     earlier_scene: { id: string; filename: string; sensor: string; date?: string };

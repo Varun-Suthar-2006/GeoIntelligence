@@ -23,3 +23,4 @@ def test_cloud_screening_invalid_path():
     res = cloud_engine.detect_clouds_and_shadows("non_existent_file.tif")
     assert res["status"] == "ERROR"
     assert res["clear_pct"] == 100.0
+
